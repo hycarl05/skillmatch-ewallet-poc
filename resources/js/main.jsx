@@ -9,6 +9,7 @@ import OrderDetail from './pages/OrderDetail';
 import Wallet from './pages/Wallet';
 import Platform from './pages/Platform';
 import Dashboard from './pages/Dashboard';
+import GatewayCosts from './pages/GatewayCosts';
 
 function App() {
     const [users, setUsers] = useState([]);
@@ -60,6 +61,7 @@ function App() {
     const isAdmin = me.role === 'platform';
     const nav = [
         isAdmin && ['/dashboard', 'Dashboard'],
+        isAdmin && ['/gateway-costs', 'Gateway costs'],
         canBuy(me.role) && ['/', 'Trainings'],
         ['/orders', 'Orders'],
         ['/wallet', 'Wallet'],
@@ -108,6 +110,7 @@ function App() {
                 <Routes>
                     <Route path="/" element={canBuy(me.role) ? <Catalogue /> : <Navigate to={isAdmin ? '/dashboard' : '/orders'} replace />} />
                     <Route path="/dashboard" element={isAdmin ? <Dashboard /> : <Navigate to="/" replace />} />
+                    <Route path="/gateway-costs" element={isAdmin ? <GatewayCosts /> : <Navigate to="/" replace />} />
                     <Route path="/orders" element={<Orders />} />
                     <Route path="/orders/:id" element={<OrderDetail />} />
                     <Route path="/wallet" element={<Wallet />} />
