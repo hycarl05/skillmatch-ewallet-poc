@@ -139,7 +139,7 @@ Uses CHIP Collect: we create a purchase by API and send the buyer to its `checko
 - **Pay**: the signed callback marks the order paid. Tick *send twice* to see the retry ignored, or *don't send* to see the status check settle it.
 - **Bank declines** / **Cancel**: no callback. The status check turns the order failed.
 
-The mock books CHIP's published fees (FPX RM1, FPX B2B1 RM2, card 2.0%; checked Dec 2026) and a placeholder 1.5% for e-wallets (`CHIP_MOCK_FEE_*`). Passing the mock doesn't prove the real integration works.
+The mock books CHIP's published fees (FPX RM1, FPX B2B1 RM2, card 2.0%, e-wallets 1.4%; checked Dec 2026; `CHIP_MOCK_FEE_*`). Passing the mock doesn't prove the real integration works.
 
 **With real CHIP test keys:**
 1. Get **test** keys from the CHIP merchant portal: Brand ID and Secret Key.

@@ -4,34 +4,38 @@ import { Button, Card, ErrorNote } from '../ui';
 
 // What each gateway would charge SkillMatch on a month of sales.
 // Rates are per payment method. All amounts are in sen, like the rest of the app.
-//   source 'config'   - same default as the gateway's mock_fees in config/skillmatch.php
-//   source 'estimate' - published or reported standard rate, not confirmed for SkillMatch
+// Each gateway's rates come from its own published price list (checked 3 Dec 2026,
+// cheapest plan with no yearly fee), except iPay88, which publishes none.
+//   source 'official' - from the gateway's pricing page at url
+//   source 'reported' - reported by third-party sites, not confirmed by the gateway
 // A null method rate means the gateway doesn't offer it: those sales fall back to its card rate.
+// CHIP and iPay88 match their mock_fees in config/skillmatch.php.
+const CHECKED = '3 Dec 2026';
 const RATES = [
     {
-        id: 'chip', source: 'config', setup: 0, annual: 0,
-        card: { pct: 2.0, fixed: 0 }, fpx: { pct: 0, fixed: 100, min: 0 }, ewallet: { pct: 1.5 },
-        note: 'Card and FPX from CHIP’s pricing page. E-wallet rate is a placeholder.',
+        id: 'chip', source: 'official', url: 'https://www.chip-in.asia/pricing', setup: 0, annual: 0,
+        card: { pct: 2.0, fixed: 0 }, fpx: { pct: 0, fixed: 100, min: 0 }, ewallet: { pct: 1.4 },
+        note: 'Local credit cards. Local debit cards are 1.0%, foreign cards 3.0%.',
     },
     {
-        id: 'ipay88', source: 'config', setup: 48800, annual: 50000,
+        id: 'ipay88', source: 'reported', url: null, setup: 48800, annual: 50000,
         card: { pct: 2.7, fixed: 0 }, fpx: { pct: 2.6, fixed: 0, min: 60 }, ewallet: { pct: 2.6 },
-        note: 'SME-plan rates reported by third parties; iPay88 publishes no rate card.',
+        note: 'iPay88 publishes no price list. SME-plan rates reported by third-party sites; the e-wallet rate is a placeholder. Ask iPay88 for a quote.',
     },
     {
-        id: 'billplz', source: 'estimate', setup: 0, annual: 0,
-        card: { pct: 2.6, fixed: 0 }, fpx: { pct: 0, fixed: 150, min: 0 }, ewallet: { pct: 1.5 },
-        note: 'Flat fee per FPX bill on the standard plan.',
+        id: 'billplz', source: 'official', url: 'https://www.billplz.com/pricing', setup: 0, annual: 0,
+        card: { pct: 1.8, fixed: 0 }, fpx: { pct: 0, fixed: 125, min: 0 }, ewallet: { pct: 1.5 },
+        note: 'Free Basic plan. Standard (RM 999 a year) lowers FPX to RM 0.75 and cards to 1.5%. Cards and e-wallets need a separate application.',
     },
     {
-        id: 'leanx', source: 'estimate', setup: 0, annual: 0,
-        card: { pct: 2.5, fixed: 0 }, fpx: { pct: 0, fixed: 100, min: 0 }, ewallet: { pct: 1.6 },
-        note: 'LeanX quotes per merchant. Replace with your quote.',
+        id: 'leanx', source: 'official', url: 'https://www.leanx.io/pricing', setup: 0, annual: 0,
+        card: { pct: 2.0, fixed: 0 }, fpx: { pct: 0, fixed: 150, min: 0 }, ewallet: { pct: 1.7 },
+        note: 'Free Lite plan. Growth (RM 250 setup) lowers FPX to RM 1.00 and e-wallets to 1.5%. Cards need approval and an activation fee that isn’t published.',
     },
     {
-        id: 'stripe', source: 'estimate', setup: 0, annual: 0,
-        card: { pct: 3.0, fixed: 100 }, fpx: { pct: 2.5, fixed: 0, min: 0 }, ewallet: { pct: 3.3 },
-        note: 'Malaysian domestic cards; international cards cost more.',
+        id: 'stripe', source: 'official', url: 'https://stripe.com/my/pricing', setup: 0, annual: 0,
+        card: { pct: 3.0, fixed: 100 }, fpx: { pct: 3.0, fixed: 100, min: 0 }, ewallet: { pct: 3.0 },
+        note: 'Malaysian cards; international cards add 1%. The e-wallet rate is GrabPay’s: Stripe doesn’t offer Touch ’n Go or Boost.',
     },
 ];
 
@@ -47,7 +51,10 @@ const PERIODS = [
     ['rate', 'Share of sales'],
 ];
 
-const STORE = 'gatewayCosts.v1';
+// v2: the rates were corrected against each gateway's price list, so v1's
+// saved rates are dropped. Its volume and payment mix are kept.
+const STORE = 'gatewayCosts.v2';
+const OLD_STORE = 'gatewayCosts.v1';
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const num = (v) => (Number.isFinite(+v) && +v >= 0 ? +v : 0);
 const pct2 = (v) => `${v.toFixed(2)}%`;
@@ -58,7 +65,10 @@ const ewalletFee = (g, a) => (g.ewallet.pct == null ? cardFee(g, a) : (a * g.ewa
 
 function load() {
     try {
-        return JSON.parse(localStorage.getItem(STORE)) ?? null;
+        const saved = JSON.parse(localStorage.getItem(STORE));
+        if (saved) return saved;
+        const old = JSON.parse(localStorage.getItem(OLD_STORE));
+        return old ? { volume: old.volume, mix: old.mix } : null;
     } catch {
         return null;
     }
@@ -208,7 +218,7 @@ export default function GatewayCosts() {
                             <li key={r.g.id} className="grid grid-cols-[7.5rem_minmax(0,1fr)_6.5rem] items-center gap-3 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)_8rem]">
                                 <div>
                                     <div className="font-medium text-slate-800">{GATEWAY_LABEL[r.g.id]}</div>
-                                    <div className="text-xs text-slate-500">{r.g.source === 'config' ? 'Rate from app config' : 'Estimated rate'}</div>
+                                    <div className="text-xs text-slate-500">{r.g.source === 'official' ? 'From their price list' : 'Reported, not official'}</div>
                                 </div>
                                 <div className="h-5 overflow-hidden rounded bg-slate-100">
                                     <div
@@ -260,6 +270,11 @@ export default function GatewayCosts() {
                                     <td className="min-w-48 py-2 pr-3 align-top">
                                         <div className="font-medium text-slate-800">{GATEWAY_LABEL[g.id]}</div>
                                         <div className="max-w-56 text-xs text-slate-500">{g.note}</div>
+                                        {g.url && (
+                                            <a href={g.url} target="_blank" rel="noreferrer" className="text-xs text-slate-500 underline hover:text-slate-800">
+                                                Price list, checked {CHECKED}
+                                            </a>
+                                        )}
                                     </td>
                                     <RateCell name={`${g.id} card %`} value={g.card.pct} onChange={(v) => setRate(i, 'card.pct', v)} />
                                     <RateCell name={`${g.id} card fixed`} value={ringgit(g.card.fixed)} onChange={(v) => setRate(i, 'card.fixed', v)} />
@@ -275,8 +290,8 @@ export default function GatewayCosts() {
                     </table>
                 </div>
                 <p className="mt-3 text-xs text-slate-500">
-                    Standard rates for Malaysian merchants, checked December 2026. They change often and leave out SST, international cards and negotiated
-                    discounts. Confirm with each provider before choosing.
+                    Published rates for Malaysian merchants on each gateway’s cheapest plan, checked {CHECKED}. They leave out SST (none of the price lists
+                    say whether it’s added), refund and dispute fees, and negotiated discounts. Confirm with each provider before choosing.
                 </p>
             </Card>
 

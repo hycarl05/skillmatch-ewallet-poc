@@ -102,8 +102,8 @@ return [
                 'fpx' => ['fixed_sen' => (int) env('CHIP_MOCK_FEE_FPX_SEN', 100)],
                 'fpx_b2b1' => ['fixed_sen' => (int) env('CHIP_MOCK_FEE_FPX_B2B1_SEN', 200)],
                 'card' => ['percent' => (float) env('CHIP_MOCK_FEE_CARD_PERCENT', 2.0)],
-                // Placeholder: CHIP's e-wallet rate wasn't on the pricing page.
-                'ewallet' => ['percent' => (float) env('CHIP_MOCK_FEE_EWALLET_PERCENT', 1.5)],
+                // Online e-wallets (TNG, GrabPay, ShopeePay).
+                'ewallet' => ['percent' => (float) env('CHIP_MOCK_FEE_EWALLET_PERCENT', 1.4)],
             ],
         ],
         'leanx' => [
