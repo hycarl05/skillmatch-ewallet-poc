@@ -111,7 +111,7 @@ function App() {
                     <Route path="/orders" element={<Orders />} />
                     <Route path="/orders/:id" element={<OrderDetail />} />
                     <Route path="/wallet" element={<Wallet />} />
-                    <Route path="/ledger" element={<Platform />} />
+                    <Route path="/ledger" element={isAdmin ? <Platform /> : <Navigate to="/" replace />} />
                 </Routes>
             </main>
         </AppContext.Provider>

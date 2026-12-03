@@ -14,6 +14,7 @@ use App\Payments\GatewayManager;
 use App\Payments\Payouts\StripeConnectPayoutProvider;
 use App\Payments\Gateways\StripeGateway;
 use App\Payments\RefundResult;
+use App\Payments\WebhookResult;
 use App\Models\Refund;
 use App\Services\Ledger;
 use App\Services\OrderService;
@@ -51,6 +52,7 @@ class StripeWebhookTest extends TestCase
     {
         $gateway = Mockery::mock(StripeGateway::class, [new StripeClient('sk_test_dummy')])->makePartial();
         $gateway->shouldReceive('processingFee')->andReturn($fee)->byDefault();
+        $gateway->shouldReceive('paymentStatus')->andReturn(null)->byDefault();
         $this->app->instance(StripeGateway::class, $gateway);
 
         return $gateway;
@@ -109,6 +111,48 @@ class StripeWebhookTest extends TestCase
         $this->stripeWebhook('evt_amt', 'checkout.session.completed', $payment, 'paid', amount: 100)
             ->assertJson(['result' => 'amount_mismatch']);
         $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+    }
+
+    public function test_order_page_asks_stripe_when_the_webhook_never_arrived(): void
+    {
+        [$order, $payment] = $this->stripeOrder();
+        $this->fakeStripeFee(null)->shouldReceive('paymentStatus')->once()
+            ->andReturn($this->statusCheck($payment, WebhookResult::PAID));
+
+        $buyer = $this->withHeader('X-Demo-User', (string) $order->buyer_id);
+        $buyer->getJson("/api/orders/{$order->id}")->assertOk()->assertJsonPath('status', 'paid');
+
+        $this->assertSame('paid', $payment->fresh()->status);
+        $this->assertSame(SplitStatus::Held, $order->fresh()->splits->firstWhere('recipient_id', $order->training->seller_id)->status);
+
+        // Paid now, so later views don't ask again (once() above), and the late webhook is a no-op.
+        $buyer->getJson("/api/orders/{$order->id}")->assertJsonPath('status', 'paid');
+        $this->stripeWebhook('evt_late', 'checkout.session.completed', $payment, 'paid')->assertJson(['result' => 'already_paid']);
+    }
+
+    public function test_expired_checkout_found_by_the_status_check_fails_the_order(): void
+    {
+        [$order, $payment] = $this->stripeOrder();
+        $this->fakeStripeFee(null)->shouldReceive('paymentStatus')->andReturn($this->statusCheck($payment, WebhookResult::FAILED));
+
+        $this->withHeader('X-Demo-User', (string) $order->buyer_id)->getJson("/api/orders/{$order->id}")
+            ->assertOk()->assertJsonPath('status', 'failed');
+    }
+
+    public function test_status_check_is_throttled_while_the_page_polls(): void
+    {
+        [$order, $payment] = $this->stripeOrder();
+        $this->fakeStripeFee(null)->shouldReceive('paymentStatus')->once()
+            ->andReturn($this->statusCheck($payment, WebhookResult::PENDING));
+
+        $buyer = $this->withHeader('X-Demo-User', (string) $order->buyer_id);
+        $buyer->getJson("/api/orders/{$order->id}")->assertJsonPath('status', 'pending_payment');
+        $buyer->getJson("/api/orders/{$order->id}")->assertJsonPath('status', 'pending_payment');
+    }
+
+    private function statusCheck(Payment $payment, string $status): WebhookResult
+    {
+        return new WebhookResult($payment->gateway_reference, $status, $payment->amount_sen, "status-check:{$payment->gateway_reference}", [], gatewayPaymentId: 'pi_test_check');
     }
 
     public function test_stripe_fee_is_recorded_once_and_comes_out_of_skillmatch_commission(): void

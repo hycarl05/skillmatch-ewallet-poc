@@ -84,7 +84,7 @@ class RefundController extends Controller
     /** SkillMatch's to-do list: requests to decide, refunds that didn't go out, money to take back. */
     public function queue(Request $request): JsonResponse
     {
-        abort_unless($request->user()->role === UserRole::Platform, 403);
+        abort_unless($request->user()->role === UserRole::Platform, 403, 'Only SkillMatch admins can see this.');
 
         $refunds = Refund::with('order.buyer', 'order.training', 'requester')
             ->whereIn('status', [Refund::REQUESTED, Refund::FAILED, Refund::MANUAL_REQUIRED, Refund::PENDING, Refund::SUCCEEDED])

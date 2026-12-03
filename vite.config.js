@@ -17,6 +17,10 @@ export default defineConfig(({ mode }) => {
             react(),
             tailwindcss(),
         ],
+        // Pre-bundle at startup so the first page load doesn't stall on dependency discovery.
+        optimizeDeps: {
+            include: ['react', 'react/jsx-dev-runtime', 'react-dom/client', 'react-router-dom'],
+        },
         server: {
             // Listen on the network only when sharing; otherwise localhost (browsers block 0.0.0.0 URLs).
             host: devHost ? '0.0.0.0' : '127.0.0.1',

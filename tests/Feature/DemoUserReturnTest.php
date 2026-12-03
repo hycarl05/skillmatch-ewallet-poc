@@ -39,6 +39,17 @@ class DemoUserReturnTest extends TestCase
             ->assertRedirect("/orders/{$this->order->id}?returned=1&as={$this->order->buyer_id}");
     }
 
+    public function test_admin_pages_explain_the_403(): void
+    {
+        $buyer = (string) $this->order->buyer_id;
+
+        foreach (['/api/platform/ledger', '/api/platform/dashboard', '/api/platform/refunds'] as $url) {
+            $this->withHeader('X-Demo-User', $buyer)->getJson($url)
+                ->assertForbidden()
+                ->assertJsonPath('message', 'Only SkillMatch admins can see this.');
+        }
+    }
+
     public function test_forbidden_order_names_its_owner(): void
     {
         $other = User::where('name', 'like', 'Akademi Digital%')->firstOrFail();

@@ -43,6 +43,7 @@ export const GATEWAY_LABEL = {
     fake: 'FakePay',
     billplz: 'Billplz',
     chip: 'CHIP',
+    leanx: 'LeanX',
     stripe: 'Stripe',
 };
 

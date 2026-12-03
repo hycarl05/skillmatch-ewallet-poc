@@ -15,7 +15,7 @@ class PlatformController extends Controller
     /** Trial balance: every account, and proof that total debits equal total credits. */
     public function ledger(Request $request): JsonResponse
     {
-        abort_unless($request->user()->role === UserRole::Platform, 403);
+        abort_unless($request->user()->role === UserRole::Platform, 403, 'Only SkillMatch admins can see this.');
 
         $accounts = LedgerAccount::orderBy('id')->get()->map(fn ($a) => [
             'code' => $a->code,

@@ -13,10 +13,12 @@ use App\Models\Payment;
 use App\Models\Refund;
 use App\Models\Training;
 use App\Models\User;
+use App\Payments\ChecksPaymentStatus;
 use App\Payments\GatewayManager;
 use App\Payments\PayoutResult;
 use App\Payments\ReportsProcessingFee;
 use App\Payments\WebhookResult;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -181,6 +183,41 @@ class OrderService
             WebhookResult::FAILED => $this->markPaymentFailed($payment),
             default => 'pending',
         };
+    }
+
+    /**
+     * Backup for a missed webhook: ask the gateway whether a pending payment
+     * went through, and apply the answer the same way a webhook would. At most
+     * once every 10 seconds per payment, since the order page polls. Calls the
+     * gateway, so never run it inside a DB transaction.
+     */
+    public function checkPendingPayment(Payment $payment): ?string
+    {
+        if ($payment->status !== 'pending' || ! $payment->gateway_reference) {
+            return null;
+        }
+
+        $gateway = $this->gateways->gateway($payment->gateway);
+        if (! $gateway instanceof ChecksPaymentStatus || ! Cache::add("payment-status-check:{$payment->id}", true, 10)) {
+            return null;
+        }
+
+        try {
+            $result = $gateway->paymentStatus($payment);
+        } catch (Throwable $e) {
+            Log::warning('Could not check payment status', ['payment' => $payment->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+
+        if ($result === null || $result->status === WebhookResult::PENDING) {
+            return null;
+        }
+
+        $outcome = $this->applyWebhook($payment->gateway, $result);
+        Log::info('Payment status check applied', ['payment' => $payment->id, 'status' => $result->status, 'outcome' => $outcome]);
+
+        return $outcome;
     }
 
     public function markPaid(Payment $payment, ?int $paidAmountSen, ?string $gatewayPaymentId = null): string

@@ -27,7 +27,7 @@ class DashboardController extends Controller
      */
     public function show(Request $request): JsonResponse
     {
-        abort_unless($request->user()->role === UserRole::Platform, 403);
+        abort_unless($request->user()->role === UserRole::Platform, 403, 'Only SkillMatch admins can see this.');
 
         $days = in_array((int) $request->query('days'), self::RANGES, true) ? (int) $request->query('days') : 30;
         $to = now(self::TIMEZONE)->endOfDay();

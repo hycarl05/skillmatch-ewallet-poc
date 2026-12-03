@@ -73,6 +73,13 @@ class OrderController extends Controller
 
         $this->authorizeView($request->user(), $order);
 
+        // Backup for a missed webhook: ask the gateway about pending payments.
+        $checked = $order->payments()->where('status', 'pending')->get()
+            ->map(fn ($payment) => $this->orders->checkPendingPayment($payment));
+        if ($checked->filter()->isNotEmpty()) {
+            $order->refresh();
+        }
+
         $order->payments()->whereNull('gateway_fee_sen')->whereIn('status', ['paid', 'refunded'])->get()
             ->each(fn ($payment) => $this->orders->recordProcessingFee($payment));
 

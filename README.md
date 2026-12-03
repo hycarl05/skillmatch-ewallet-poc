@@ -115,7 +115,7 @@ The data comes from `GET /api/platform/dashboard?days=30` (admin only): one row 
 
 ## Using the real sandboxes
 
-The gateway can be chosen at checkout. FakePay always works; Billplz and CHIP need sandbox keys in `.env`.
+The gateway can be chosen at checkout. FakePay always works; Billplz, CHIP, LeanX and Stripe need sandbox keys in `.env`.
 
 Gateways must be able to reach your webhook URL, so expose your local app with a tunnel:
 
@@ -138,6 +138,16 @@ Billplz can't refund FPX automatically, so a refund is recorded as `manual_requi
 
 Payouts to trainers still go through the fake payout provider. Real payouts need a **CHIP Send** account, which CHIP opens for you. With CHIP Collect + Send, the money sits in SkillMatch's CHIP balance until it's paid out, so management must be comfortable with that.
 
+### LeanX sandbox (deferred payout)
+Uses LeanX's hosted payment page (FPX, cards and e-wallets, whatever the collection allows). Sandbox payments are mock transactions on `https://api.leanx.dev`.
+
+1. Copy the sandbox **Auth Token** and **Hash Key** from https://docs.leanx.io/api-docs/credential, or get your own key from https://onboard.leanx.io/sandbox-credential (the shared one only returns generic responses). Put them in `LEANX_AUTH_TOKEN` and `LEANX_HASH_KEY`.
+2. Run `php artisan leanx:collection`. It checks the token and creates the collection bills are made under; copy the printed `LEANX_COLLECTION_UUID` into `.env`.
+3. If you turned on **X-Signature** for the API key in the LeanX portal, also set `LEANX_UUID` and `LEANX_X_SIGNATURE=true`.
+4. Buy a training with *LeanX*. You're sent to LeanX's payment page and back to the order afterwards.
+
+LeanX's callback is a JWT signed with the Hash Key, and it's only sent for successful payments. Without a tunnel LeanX can't reach `localhost`, so the order page asks LeanX for the status (`manual-checking-transaction`) while the payment is pending: the order turns paid either way. LeanX has no refund API, so refunds are `manual_required`. Payouts to trainers go through the fake payout provider.
+
 ### Stripe (deferred payout with Connect)
 Uses Stripe Checkout plus Connect *separate charges and transfers*: the buyer pays SkillMatch's Stripe account, and each trainer's share is transferred to their **Express** connected account when the training is confirmed.
 
@@ -157,7 +167,7 @@ As with CHIP, the money sits in SkillMatch's Stripe balance until confirmation. 
 | `app/Services/RefundService.php` | Refund requests, approval, pro-rata split, gateway refund, retries, clawbacks, refund and dispute webhooks |
 | `app/Services/Ledger.php` | Double-entry ledger: refuses unbalanced transactions |
 | `app/Payments/PaymentGateway.php` | The interface every gateway implements |
-| `app/Payments/Gateways/` | `FakeGateway` (simulator), `BillplzGateway`, `ChipGateway` |
+| `app/Payments/Gateways/` | `FakeGateway` (simulator), `BillplzGateway`, `ChipGateway`, `LeanxGateway`, `StripeGateway` |
 | `app/Payments/Payouts/` | Payout providers: fake, and Stripe Connect transfers (both can reverse a payout) |
 | `app/Http/Controllers/WebhookController.php` | Signature check, duplicate protection, applies webhooks |
 | `config/skillmatch.php` | Fee %, SkillPoints rules, gateways and which payout modes each supports |
