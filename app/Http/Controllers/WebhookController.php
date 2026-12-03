@@ -4,17 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Models\Payment;
 use App\Models\WebhookEvent;
+use App\Payments\AcknowledgesWebhooks;
 use App\Payments\GatewayManager;
 use App\Payments\InvalidWebhookSignature;
 use App\Payments\WebhookResult;
 use App\Services\OrderService;
 use App\Services\RefundService;
 use Illuminate\Database\UniqueConstraintViolationException;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * The only place a payment is marked as paid. The browser coming back to
@@ -22,10 +23,11 @@ use InvalidArgumentException;
  */
 class WebhookController extends Controller
 {
-    public function __invoke(string $gateway, Request $request, GatewayManager $gateways, OrderService $orders, RefundService $refunds): JsonResponse
+    public function __invoke(string $gateway, Request $request, GatewayManager $gateways, OrderService $orders, RefundService $refunds): Response
     {
         try {
-            $result = $gateways->gateway($gateway)->parseWebhook($request);
+            $handler = $gateways->gateway($gateway);
+            $result = $handler->parseWebhook($request);
         } catch (InvalidArgumentException) {
             return response()->json(['result' => 'unknown_gateway'], 404);
         } catch (InvalidWebhookSignature $e) {
@@ -54,7 +56,7 @@ class WebhookController extends Controller
                 return $outcome;
             });
         } catch (UniqueConstraintViolationException) {
-            return response()->json(['result' => 'duplicate']);
+            return $this->acknowledge($handler, 'duplicate');
         }
 
         // Best effort, outside the transaction: if the fee isn't known yet,
@@ -64,6 +66,14 @@ class WebhookController extends Controller
         }
 
         // Always 200 for a verified webhook, so the gateway stops retrying.
-        return response()->json(['result' => $outcome]);
+        return $this->acknowledge($handler, $outcome);
+    }
+
+    /** Some gateways need a specific reply (iPay88: "RECEIVEOK"); the rest get JSON. */
+    private function acknowledge(object $gateway, string $outcome): Response
+    {
+        return $gateway instanceof AcknowledgesWebhooks
+            ? $gateway->webhookAcknowledgement($outcome)
+            : response()->json(['result' => $outcome]);
     }
 }

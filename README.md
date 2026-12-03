@@ -115,7 +115,7 @@ The data comes from `GET /api/platform/dashboard?days=30` (admin only): one row 
 
 ## Using the real sandboxes
 
-The gateway can be chosen at checkout. FakePay always works; Billplz, CHIP, LeanX and Stripe need sandbox keys in `.env`.
+The gateway can be chosen at checkout. FakePay and the iPay88 mock always work; Billplz, CHIP, LeanX and Stripe need sandbox keys in `.env`.
 
 Gateways must be able to reach your webhook URL, so expose your local app with a tunnel:
 
@@ -148,6 +148,21 @@ Uses LeanX's hosted payment page (FPX, cards and e-wallets, whatever the collect
 
 LeanX's callback is a JWT signed with the Hash Key, and it's only sent for successful payments. Without a tunnel LeanX can't reach `localhost`, so the order page asks LeanX for the status (`manual-checking-transaction`) while the payment is pending: the order turns paid either way. LeanX has no refund API, so refunds are `manual_required`. Payouts to trainers go through the fake payout provider.
 
+### iPay88 (deferred payout; local mock built in)
+Follows iPay88's redirect integration: the browser posts a signed payment request to iPay88's entry page, iPay88 posts the signed result to `BackendURL` (and keeps retrying until the reply is `RECEIVEOK`), then sends the browser back to `ResponseURL`. A missed or failed callback is settled by **requery**, which answers `00` for a paid transaction.
+
+**Without an iPay88 account** (the default, `IPAY88_ENTRY_URL` empty), the entry and requery pages are a local mock (`/ipay88-mock/...`). Choose *iPay88* at checkout. The mock checks the request like iPay88 does (merchant code, amount format, signature) and lets you pick a payment method and an outcome:
+
+- **Pay**: the backend callback marks the order paid. Tick *post twice* to see the retry ignored, or *don't post* to see requery settle it when you're back on the order page.
+- **Bank declines**: no callback. Requery answers `Payment Fail` and the order turns failed.
+- **Cancel**: the buyer never paid, so the order stays pending.
+
+The mock books a placeholder fee per channel (`IPAY88_MOCK_FEE_*`). These aren't iPay88's prices: put in the rates from your iPay88 quote. Passing the mock doesn't prove the real integration works.
+
+**With a real iPay88 test account:** ask iPay88 for a test merchant code and key, then set `IPAY88_MERCHANT_CODE`, `IPAY88_MERCHANT_KEY`, `IPAY88_SIGNATURE_TYPE`, and the entry and requery URLs from their integration guide (`IPAY88_ENTRY_URL`, `IPAY88_REQUERY_URL`). iPay88 must be able to reach `BackendURL`, so use a tunnel. iPay88 has no refund API in this integration, so refunds are `manual_required` (request them in the merchant portal). Payouts to trainers go through the fake payout provider.
+
+Signatures (SHA256): request `MerchantKey + MerchantCode + RefNo + Amount + Currency`; response `MerchantKey + MerchantCode + PaymentId + RefNo + Amount + Currency + Status`. Amount is written without `.` or `,` (`1,278.99` becomes `127899`).
+
 ### Stripe (deferred payout with Connect)
 Uses Stripe Checkout plus Connect *separate charges and transfers*: the buyer pays SkillMatch's Stripe account, and each trainer's share is transferred to their **Express** connected account when the training is confirmed.
 
@@ -167,7 +182,8 @@ As with CHIP, the money sits in SkillMatch's Stripe balance until confirmation. 
 | `app/Services/RefundService.php` | Refund requests, approval, pro-rata split, gateway refund, retries, clawbacks, refund and dispute webhooks |
 | `app/Services/Ledger.php` | Double-entry ledger: refuses unbalanced transactions |
 | `app/Payments/PaymentGateway.php` | The interface every gateway implements |
-| `app/Payments/Gateways/` | `FakeGateway` (simulator), `BillplzGateway`, `ChipGateway`, `LeanxGateway`, `StripeGateway` |
+| `app/Payments/Gateways/` | `FakeGateway` (simulator), `BillplzGateway`, `ChipGateway`, `LeanxGateway`, `Ipay88Gateway`, `StripeGateway` |
+| `app/Payments/Ipay88/MockIpay88Server.php` | Local stand-in for iPay88: request checks, transactions, requery, signed responses |
 | `app/Payments/Payouts/` | Payout providers: fake, and Stripe Connect transfers (both can reverse a payout) |
 | `app/Http/Controllers/WebhookController.php` | Signature check, duplicate protection, applies webhooks |
 | `config/skillmatch.php` | Fee %, SkillPoints rules, gateways and which payout modes each supports |

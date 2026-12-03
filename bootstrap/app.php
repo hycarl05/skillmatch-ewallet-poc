@@ -13,7 +13,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // Posted by a gateway's page (iPay88 and its mock), which has no CSRF token.
+        $middleware->validateCsrfTokens(except: ['payment/return/*', 'ipay88-mock/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

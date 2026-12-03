@@ -44,6 +44,7 @@ export const GATEWAY_LABEL = {
     billplz: 'Billplz',
     chip: 'CHIP',
     leanx: 'LeanX',
+    ipay88: 'iPay88',
     stripe: 'Stripe',
 };
 

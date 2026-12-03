@@ -101,6 +101,26 @@ return [
             'collection_uuid' => env('LEANX_COLLECTION_UUID'),
             'default_phone' => env('LEANX_DEFAULT_PHONE', '0123456789'),
         ],
+        'ipay88' => [
+            'class' => App\Payments\Gateways\Ipay88Gateway::class,
+            'payout_modes' => ['deferred'], // collected into SkillMatch's iPay88 account, settled to its bank, paid out later
+            // Empty entry_url = the local mock (no iPay88 account needed). For
+            // the real iPay88, set the URLs from the integration guide and the
+            // merchant code and key iPay88 gives you.
+            'entry_url' => env('IPAY88_ENTRY_URL'),
+            'requery_url' => env('IPAY88_REQUERY_URL'),
+            'merchant_code' => env('IPAY88_MERCHANT_CODE', 'M00001'),
+            'merchant_key' => env('IPAY88_MERCHANT_KEY', 'mock-merchant-key'),
+            'signature_type' => env('IPAY88_SIGNATURE_TYPE', 'SHA256'), // SHA256 or HMACSHA512
+            'default_phone' => env('IPAY88_DEFAULT_PHONE', '0123456789'),
+            // Mock only: simulated fees by channel, so fee rules can be tried.
+            // Placeholders, not iPay88's prices: put the rates from your quote.
+            'mock_fees' => [
+                'card' => ['percent' => (float) env('IPAY88_MOCK_FEE_CARD_PERCENT', 2.5), 'min_sen' => 0],
+                'fpx' => ['percent' => (float) env('IPAY88_MOCK_FEE_FPX_PERCENT', 1.5), 'min_sen' => (int) env('IPAY88_MOCK_FEE_FPX_MIN_SEN', 60)],
+                'ewallet' => ['percent' => (float) env('IPAY88_MOCK_FEE_EWALLET_PERCENT', 1.5), 'min_sen' => 0],
+            ],
+        ],
         'stripe' => [
             'class' => App\Payments\Gateways\StripeGateway::class,
             'payout_modes' => ['deferred'], // separate charges and transfers: held in SkillMatch's Stripe balance until confirmed

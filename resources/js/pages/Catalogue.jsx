@@ -8,6 +8,7 @@ const GATEWAY_LABEL = {
     billplz: 'Billplz sandbox',
     chip: 'CHIP sandbox',
     leanx: 'LeanX sandbox (FPX / cards)',
+    ipay88: 'iPay88 (local mock unless configured)',
     stripe: 'Stripe test mode (Connect payouts)',
 };
 
