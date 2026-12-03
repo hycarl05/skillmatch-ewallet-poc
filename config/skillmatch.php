@@ -90,6 +90,17 @@ return [
             'secret_key' => env('CHIP_SECRET_KEY'),
             'public_key' => env('CHIP_PUBLIC_KEY'), // PEM, for verifying callback signatures
         ],
+        'leanx' => [
+            'class' => App\Payments\Gateways\LeanxGateway::class,
+            'payout_modes' => ['deferred'], // collected into SkillMatch's LeanX account, paid out later
+            'base_url' => env('LEANX_BASE_URL', 'https://api.leanx.dev'), // production: https://api.leanx.io
+            'auth_token' => env('LEANX_AUTH_TOKEN'),
+            'hash_key' => env('LEANX_HASH_KEY'),   // verifies callbacks; signs requests when X-Signature is on
+            'uuid' => env('LEANX_UUID'),           // only needed for X-Signature
+            'x_signature' => (bool) env('LEANX_X_SIGNATURE', false),
+            'collection_uuid' => env('LEANX_COLLECTION_UUID'),
+            'default_phone' => env('LEANX_DEFAULT_PHONE', '0123456789'),
+        ],
         'stripe' => [
             'class' => App\Payments\Gateways\StripeGateway::class,
             'payout_modes' => ['deferred'], // separate charges and transfers: held in SkillMatch's Stripe balance until confirmed

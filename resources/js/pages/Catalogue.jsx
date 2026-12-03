@@ -7,6 +7,7 @@ const GATEWAY_LABEL = {
     fake: 'FakePay simulator (no keys needed)',
     billplz: 'Billplz sandbox',
     chip: 'CHIP sandbox',
+    leanx: 'LeanX sandbox (FPX / cards)',
     stripe: 'Stripe test mode (Connect payouts)',
 };
 

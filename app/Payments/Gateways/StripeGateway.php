@@ -5,6 +5,7 @@ namespace App\Payments\Gateways;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Payments\CheckoutSession;
+use App\Payments\ChecksPaymentStatus;
 use App\Payments\InvalidWebhookSignature;
 use App\Payments\PaymentGateway;
 use App\Payments\RefundResult;
@@ -27,7 +28,7 @@ use UnexpectedValueException;
  *
  * Stripe's session id is the payment's gateway_reference.
  */
-class StripeGateway implements PaymentGateway, ReportsProcessingFee
+class StripeGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcessingFee
 {
     public function __construct(private readonly StripeClient $stripe) {}
 
@@ -146,6 +147,29 @@ class StripeGateway implements PaymentGateway, ReportsProcessingFee
             eventKey: $event->id,
             payload: $event->toArray(),
             gatewayPaymentId: $isSession && is_string($object->payment_intent ?? null) ? $object->payment_intent : null,
+        );
+    }
+
+    public function paymentStatus(Payment $payment): ?WebhookResult
+    {
+        if (! $payment->gateway_reference) {
+            return null;
+        }
+
+        $session = $this->stripe->checkout->sessions->retrieve($payment->gateway_reference);
+
+        return new WebhookResult(
+            reference: (string) $session->id,
+            // Same rules as the webhooks: a completed FPX session can still be unpaid.
+            status: match (true) {
+                $session->payment_status === 'paid' => WebhookResult::PAID,
+                $session->status === 'expired' => WebhookResult::FAILED,
+                default => WebhookResult::PENDING,
+            },
+            amountSen: $session->amount_total !== null ? (int) $session->amount_total : null,
+            eventKey: "status-check:{$session->id}",
+            payload: $session->toArray(),
+            gatewayPaymentId: is_string($session->payment_intent ?? null) ? $session->payment_intent : null,
         );
     }
 
