@@ -27,12 +27,15 @@
                 <div class="rounded-lg bg-red-50 text-red-800 text-sm px-3 py-2">{{ $message }}</div>
             @enderror
 
-            @if ($purchase['status'] !== 'created')
+            @if (! in_array($purchase['status'], ['created', 'error'], true))
                 <div class="rounded-lg bg-slate-100 p-3 text-sm">This purchase is already <strong>{{ $purchase['status'] }}</strong>.</div>
                 @if ($purchase['success_redirect'])
                     <a href="{{ $purchase['success_redirect'] }}" class="block text-center rounded-lg bg-slate-800 text-white py-2.5">Back to the merchant</a>
                 @endif
             @else
+                @if ($purchase['status'] === 'error')
+                    <div class="rounded-lg bg-amber-50 text-amber-900 text-sm px-3 py-2">The last attempt was declined. You can try again.</div>
+                @endif
                 <form method="POST" action="{{ route('chip-mock.pay', ['id' => $purchase['id']]) }}" class="space-y-4">
                     @csrf
                     <fieldset class="space-y-1.5">

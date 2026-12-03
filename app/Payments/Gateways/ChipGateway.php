@@ -134,10 +134,17 @@ class ChipGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcess
 
         return new WebhookResult(
             reference: (string) ($purchase['id'] ?? ''),
+            // CHIP's PurchaseStatus values (docs.chip-in.asia/openapi/chip-collect.yaml).
             status: match ($status) {
-                // Refunds happen after payment: the purchase was paid.
-                'paid', 'refunded', 'partially_refunded' => WebhookResult::PAID,
-                'error', 'cancelled', 'expired', 'blocked' => WebhookResult::FAILED,
+                // Paid, then moved on: card clearing and settlement, refunds and
+                // chargebacks all come after the money was taken.
+                'paid', 'cleared', 'settled', 'pending_refund', 'refunded', 'chargeback' => WebhookResult::PAID,
+                // Payment is no longer possible.
+                'cancelled', 'expired', 'released' => WebhookResult::FAILED,
+                // Everything else can still be paid. That includes 'error' and
+                // 'blocked': they mark one failed attempt (declined card, low
+                // balance, fraud check), and the buyer can try again on the same
+                // checkout page.
                 default => WebhookResult::PENDING,
             },
             amountSen: isset($purchase['purchase']['total']) ? (int) $purchase['purchase']['total'] : null,

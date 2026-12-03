@@ -11,7 +11,9 @@ use App\Payments\Gateways\ChipGateway;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /** CHIP Collect against the local mock (RSA-signed callbacks, status check, refunds), plus real-mode HTTP calls. */
@@ -93,7 +95,7 @@ class ChipGatewayTest extends TestCase
         $this->assertSame((int) round($order->amount_sen * 0.02), $order->payments()->value('gateway_fee_sen')); // card 2%
     }
 
-    public function test_declined_payment_turns_failed_through_the_status_check(): void
+    public function test_a_declined_attempt_leaves_the_order_payable_and_a_retry_pays_it(): void
     {
         $order = $this->buy();
         $id = $order->payments()->value('gateway_reference');
@@ -101,7 +103,71 @@ class ChipGatewayTest extends TestCase
         $this->post(route('chip-mock.pay', ['id' => $id]), ['method' => 'fpx', 'outcome' => 'fail'])
             ->assertOk()->assertSee('No success callback');
 
+        // CHIP reports 'error' for one failed attempt; the purchase can still be paid.
+        $this->as($order->buyer)->getJson("/api/orders/{$order->id}")->assertOk()->assertJsonPath('status', 'pending_payment');
+        $this->assertSame('pending', $order->payments()->value('status'));
+
+        $this->post(route('chip-mock.pay', ['id' => $id]), ['method' => 'card', 'outcome' => 'success'])->assertOk();
+
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
+        $this->assertCount(2, app(MockChipServer::class)->find($id)['transaction_data']['attempts']);
+    }
+
+    public function test_cancelled_purchase_turns_failed_through_the_status_check(): void
+    {
+        $order = $this->buy();
+        $id = $order->payments()->value('gateway_reference');
+
+        $this->post(route('chip-mock.pay', ['id' => $id]), ['method' => 'fpx', 'outcome' => 'cancel'])->assertOk();
+
         $this->as($order->buyer)->getJson("/api/orders/{$order->id}")->assertOk()->assertJsonPath('status', 'failed');
+    }
+
+    /** Every CHIP PurchaseStatus, from docs.chip-in.asia/openapi/chip-collect.yaml. */
+    public static function purchaseStatuses(): array
+    {
+        return [
+            'created' => ['created', 'pending'],
+            'sent' => ['sent', 'pending'],
+            'viewed' => ['viewed', 'pending'],
+            'one failed attempt' => ['error', 'pending'],
+            'attempt blocked by fraud check' => ['blocked', 'pending'],
+            'overdue but payable' => ['overdue', 'pending'],
+            'hold' => ['hold', 'pending'],
+            'preauthorized' => ['preauthorized', 'pending'],
+            'pending_execute' => ['pending_execute', 'pending'],
+            'pending_charge' => ['pending_charge', 'pending'],
+            'pending_capture' => ['pending_capture', 'pending'],
+            'pending_release' => ['pending_release', 'pending'],
+            'paid' => ['paid', 'paid'],
+            'card cleared after payment' => ['cleared', 'paid'],
+            'card settled after payment' => ['settled', 'paid'],
+            'refund in progress' => ['pending_refund', 'paid'],
+            'refunded' => ['refunded', 'paid'],
+            'chargeback' => ['chargeback', 'paid'],
+            'cancelled' => ['cancelled', 'failed'],
+            'expired' => ['expired', 'failed'],
+            'hold released' => ['released', 'failed'],
+        ];
+    }
+
+    #[DataProvider('purchaseStatuses')]
+    public function test_every_chip_status_maps_to_the_right_result(string $chipStatus, string $expected): void
+    {
+        $this->assertSame($expected, ChipGateway::purchaseResult(['id' => 'p1', 'status' => $chipStatus])->status);
+    }
+
+    public function test_missed_callback_on_a_settled_card_payment_is_settled_by_the_status_check(): void
+    {
+        $order = $this->buy();
+        $id = $order->payments()->value('gateway_reference');
+
+        $this->post(route('chip-mock.pay', ['id' => $id]), ['method' => 'card', 'outcome' => 'success', 'skip_callback' => 1])->assertOk();
+
+        // By the time the status check runs, CHIP has moved the card payment on to 'settled'.
+        Cache::put("chip-mock:purchase:{$id}", ['status' => 'settled'] + app(MockChipServer::class)->find($id), now()->addDay());
+
+        $this->as($order->buyer)->getJson("/api/orders/{$order->id}")->assertOk()->assertJsonPath('status', 'paid');
     }
 
     public function test_purchase_cannot_be_paid_twice(): void
@@ -125,7 +191,8 @@ class ChipGatewayTest extends TestCase
         $this->post(route('chip-mock.pay', ['id' => $payment->gateway_reference]), ['method' => 'fpx', 'outcome' => 'success']);
 
         $this->assertSame('succeeded', $gateway->refund($payment, 1000, 'k2')->status);
-        $this->assertSame('partially_refunded', app(MockChipServer::class)->find($payment->gateway_reference)['status']);
+        $this->assertSame('refunded', app(MockChipServer::class)->find($payment->gateway_reference)['status']); // CHIP: full or partial
+        $this->assertSame(1000, app(MockChipServer::class)->find($payment->gateway_reference)['refunded_amount']);
         $this->assertSame('failed', $gateway->refund($payment, $payment->amount_sen, 'k3')->status); // more than what's left
         $this->assertSame('succeeded', $gateway->refund($payment, $payment->amount_sen - 1000, 'k4')->status);
         $this->assertSame('refunded', app(MockChipServer::class)->find($payment->gateway_reference)['status']);

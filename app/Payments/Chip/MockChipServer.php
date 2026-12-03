@@ -22,6 +22,9 @@ use Throwable;
  */
 class MockChipServer
 {
+    /** Statuses in which the buyer can still pay on the checkout page. */
+    private const PAYABLE = ['created', 'error'];
+
     /** Payment methods on the mock checkout page. */
     public const METHODS = [
         'fpx' => ['name' => 'FPX online banking (personal)', 'channel' => 'fpx'],
@@ -52,7 +55,8 @@ class MockChipServer
     public function finish(string $id, string $method, string $outcome, bool $sendCallback = true, bool $duplicate = false): array
     {
         $purchase = $this->find($id);
-        if (! $purchase || $purchase['status'] !== 'created') {
+        // Like CHIP, a failed attempt ('error') leaves the purchase payable.
+        if (! $purchase || ! in_array($purchase['status'], self::PAYABLE, true)) {
             throw new RuntimeException('This purchase is not waiting for payment.');
         }
 
@@ -61,12 +65,13 @@ class MockChipServer
             'cancel' => 'cancelled',
             default => 'error',
         };
+        // Newest attempt first, as CHIP lists them.
         $purchase['transaction_data'] = [
             'payment_method' => $method,
             'attempts' => [[
                 'successful' => $outcome === 'success',
                 'error' => $outcome === 'fail' ? ['code' => 'declined', 'message' => 'Transaction declined by bank'] : null,
-            ]],
+            ], ...($purchase['transaction_data']['attempts'] ?? [])],
         ];
         if ($outcome === 'success') {
             $purchase['payment'] = ['amount' => $purchase['purchase']['total'], 'currency' => 'MYR', 'paid_on' => now()->timestamp];
@@ -189,7 +194,7 @@ class MockChipServer
         if (! $purchase) {
             return [404, ['detail' => 'Not found.']];
         }
-        if (! in_array($purchase['status'], ['paid', 'partially_refunded'], true)) {
+        if (! in_array($purchase['status'], ['paid', 'refunded'], true)) {
             return [400, ['__all__' => [['message' => "Purchase in status '{$purchase['status']}' can't be refunded.", 'code' => 'invalid_status']]]];
         }
 
@@ -200,7 +205,7 @@ class MockChipServer
         }
 
         $purchase['refunded_amount'] += $amount;
-        $purchase['status'] = $purchase['refunded_amount'] === $purchase['purchase']['total'] ? 'refunded' : 'partially_refunded';
+        $purchase['status'] = 'refunded'; // CHIP uses 'refunded' for full and partial refunds
         $purchase['updated_on'] = now()->timestamp;
         $this->save($purchase);
 
