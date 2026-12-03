@@ -168,7 +168,7 @@ Follows iPay88's redirect integration: the browser posts a signed payment reques
 - **Bank declines**: no callback. Requery answers `Payment Fail` and the order turns failed.
 - **Cancel**: the buyer never paid, so the order stays pending.
 
-The mock books a placeholder fee per channel (`IPAY88_MOCK_FEE_*`). These aren't iPay88's prices: put in the rates from your iPay88 quote. Passing the mock doesn't prove the real integration works.
+The mock books a fee per channel (`IPAY88_MOCK_FEE_*`): card 2.7% and FPX 2.6% (at least RM0.60), the SME-plan rates reported by third-party sites, since iPay88 publishes no rate card. E-wallet uses 2.6% as a placeholder. The reported ~RM488 setup and ~RM500 yearly fees aren't booked. Put in the rates from your iPay88 quote. Passing the mock doesn't prove the real integration works.
 
 **With a real iPay88 test account:** ask iPay88 for a test merchant code and key, then set `IPAY88_MERCHANT_CODE`, `IPAY88_MERCHANT_KEY`, `IPAY88_SIGNATURE_TYPE`, and the entry and requery URLs from their integration guide (`IPAY88_ENTRY_URL`, `IPAY88_REQUERY_URL`). iPay88 must be able to reach `BackendURL`, so use a tunnel. iPay88 has no refund API in this integration, so refunds are `manual_required` (request them in the merchant portal). Payouts to trainers go through the fake payout provider.
 

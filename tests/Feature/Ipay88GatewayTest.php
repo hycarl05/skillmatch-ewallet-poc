@@ -72,8 +72,8 @@ class Ipay88GatewayTest extends TestCase
         $order->refresh();
         $this->assertSame(OrderStatus::Paid, $order->status);
         $this->assertStringStartsWith('T', $order->payments()->value('gateway_payment_id'));
-        // FPX placeholder fee: 1.5%, at least RM0.60.
-        $this->assertSame(max(60, (int) round($order->amount_sen * 0.015)), $order->payments()->value('gateway_fee_sen'));
+        // FPX mock fee: 2.6%, at least RM0.60.
+        $this->assertSame(max(60, (int) round($order->amount_sen * 0.026)), $order->payments()->value('gateway_fee_sen'));
     }
 
     public function test_tampered_amount_is_rejected_on_the_entry_page(): void

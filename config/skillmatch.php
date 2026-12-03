@@ -124,12 +124,16 @@ return [
             'merchant_key' => env('IPAY88_MERCHANT_KEY', 'mock-merchant-key'),
             'signature_type' => env('IPAY88_SIGNATURE_TYPE', 'SHA256'), // SHA256 or HMACSHA512
             'default_phone' => env('IPAY88_DEFAULT_PHONE', '0123456789'),
-            // Mock only: simulated fees by channel, so fee rules can be tried.
-            // Placeholders, not iPay88's prices: put the rates from your quote.
+            // Mock only: simulated fees by channel. iPay88 publishes no rate
+            // card; card and FPX are the SME-plan rates reported by third-party
+            // sites (Dec 2026), not confirmed by iPay88. iPay88 also reportedly
+            // charges ~RM488 setup and ~RM500 a year, which aren't booked here.
+            // Put the rates from your iPay88 quote.
             'mock_fees' => [
-                'card' => ['percent' => (float) env('IPAY88_MOCK_FEE_CARD_PERCENT', 2.5), 'min_sen' => 0],
-                'fpx' => ['percent' => (float) env('IPAY88_MOCK_FEE_FPX_PERCENT', 1.5), 'min_sen' => (int) env('IPAY88_MOCK_FEE_FPX_MIN_SEN', 60)],
-                'ewallet' => ['percent' => (float) env('IPAY88_MOCK_FEE_EWALLET_PERCENT', 1.5), 'min_sen' => 0],
+                'card' => ['percent' => (float) env('IPAY88_MOCK_FEE_CARD_PERCENT', 2.7), 'min_sen' => 0],
+                'fpx' => ['percent' => (float) env('IPAY88_MOCK_FEE_FPX_PERCENT', 2.6), 'min_sen' => (int) env('IPAY88_MOCK_FEE_FPX_MIN_SEN', 60)],
+                // Placeholder: no reported e-wallet rate found.
+                'ewallet' => ['percent' => (float) env('IPAY88_MOCK_FEE_EWALLET_PERCENT', 2.6), 'min_sen' => 0],
             ],
         ],
         'stripe' => [
