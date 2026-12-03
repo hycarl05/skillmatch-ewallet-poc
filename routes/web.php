@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ChipMockController;
 use App\Http\Controllers\FakeGatewayController;
 use App\Http\Controllers\Ipay88Controller;
 use App\Http\Controllers\PaymentReturnController;
@@ -14,6 +15,10 @@ Route::post('fake-gateway/{payment}', [FakeGatewayController::class, 'complete']
 Route::get('ipay88/redirect/{payment}', [Ipay88Controller::class, 'redirect'])->name('ipay88.redirect');
 Route::post('ipay88-mock/epayment/entry.asp', [Ipay88Controller::class, 'mockEntry'])->name('ipay88-mock.entry');
 Route::post('ipay88-mock/epayment/complete', [Ipay88Controller::class, 'mockComplete'])->name('ipay88-mock.complete');
+
+// CHIP mock's hosted checkout page (used while CHIP_SECRET_KEY is empty).
+Route::get('chip-mock/checkout/{id}', [ChipMockController::class, 'show'])->name('chip-mock.checkout');
+Route::post('chip-mock/checkout/{id}', [ChipMockController::class, 'pay'])->name('chip-mock.pay');
 
 // Where gateways send the buyer's browser back to. POST for iPay88, which
 // returns the browser with a form post.

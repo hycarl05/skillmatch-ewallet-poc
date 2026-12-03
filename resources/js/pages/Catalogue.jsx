@@ -6,7 +6,7 @@ import { Button, Card, ErrorNote } from '../ui';
 const GATEWAY_LABEL = {
     fake: 'FakePay simulator (no keys needed)',
     billplz: 'Billplz sandbox',
-    chip: 'CHIP sandbox',
+    chip: 'CHIP (local mock unless configured)',
     leanx: 'LeanX sandbox (FPX / cards)',
     ipay88: 'iPay88 (local mock unless configured)',
     stripe: 'Stripe test mode (Connect payouts)',

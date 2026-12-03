@@ -115,7 +115,7 @@ The data comes from `GET /api/platform/dashboard?days=30` (admin only): one row 
 
 ## Using the real sandboxes
 
-The gateway can be chosen at checkout. FakePay and the iPay88 mock always work; Billplz, CHIP, LeanX and Stripe need sandbox keys in `.env`.
+The gateway can be chosen at checkout. FakePay and the iPay88 and CHIP mocks always work; Billplz, LeanX and Stripe need sandbox keys in `.env` (and so do the real iPay88 and CHIP).
 
 Gateways must be able to reach your webhook URL, so expose your local app with a tunnel:
 
@@ -131,9 +131,20 @@ ngrok http 8010        # then set APP_URL=https://<your-id>.ngrok-free.app in .e
 
 Billplz can't refund FPX automatically, so a refund is recorded as `manual_required`. Finish it from the Billplz dashboard (Payment Order).
 
-### CHIP (deferred payout)
+### CHIP (deferred payout; local mock built in)
+Uses CHIP Collect: we create a purchase by API and send the buyer to its `checkout_url`. CHIP posts the purchase to `success_callback` when it's paid, signed with `X-Signature` (base64 RSA-SHA256 of the body, checked with CHIP's public key). A missed callback, or a failed or cancelled payment, is picked up by reading the purchase (`GET /purchases/{id}/`) while the order page is open.
+
+**Without CHIP keys** (the default, `CHIP_SECRET_KEY` empty), the API calls go to a local mock and the checkout page is `/chip-mock/checkout/{id}`. Choose *CHIP* at checkout. The mock checks the purchase request, signs its callback with its own RSA key (so the real signature check runs), supports partial and full refunds, and lets you pick a payment method and an outcome:
+
+- **Pay**: the signed callback marks the order paid. Tick *send twice* to see the retry ignored, or *don't send* to see the status check settle it.
+- **Bank declines** / **Cancel**: no callback. The status check turns the order failed.
+
+The mock books CHIP's published fees (FPX RM1, FPX B2B1 RM2, card 2.0%; checked Dec 2026) and a placeholder 1.5% for e-wallets (`CHIP_MOCK_FEE_*`). Passing the mock doesn't prove the real integration works.
+
+**With real CHIP test keys:**
 1. Get **test** keys from the CHIP merchant portal: Brand ID and Secret Key.
-2. Copy CHIP's **public key** (for verifying callbacks) into `CHIP_PUBLIC_KEY`, in double quotes, with `\n` for line breaks.
+2. Copy CHIP's **public key** (for verifying callbacks) into `CHIP_PUBLIC_KEY`, in double quotes, with `
+` for line breaks.
 3. Fill in `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`.
 
 Payouts to trainers still go through the fake payout provider. Real payouts need a **CHIP Send** account, which CHIP opens for you. With CHIP Collect + Send, the money sits in SkillMatch's CHIP balance until it's paid out, so management must be comfortable with that.
@@ -184,6 +195,7 @@ As with CHIP, the money sits in SkillMatch's Stripe balance until confirmation. 
 | `app/Payments/PaymentGateway.php` | The interface every gateway implements |
 | `app/Payments/Gateways/` | `FakeGateway` (simulator), `BillplzGateway`, `ChipGateway`, `LeanxGateway`, `Ipay88Gateway`, `StripeGateway` |
 | `app/Payments/Ipay88/MockIpay88Server.php` | Local stand-in for iPay88: request checks, transactions, requery, signed responses |
+| `app/Payments/Chip/MockChipServer.php` | Local stand-in for CHIP Collect: purchases API, checkout page, RSA-signed callbacks, refunds |
 | `app/Payments/Payouts/` | Payout providers: fake, and Stripe Connect transfers (both can reverse a payout) |
 | `app/Http/Controllers/WebhookController.php` | Signature check, duplicate protection, applies webhooks |
 | `config/skillmatch.php` | Fee %, SkillPoints rules, gateways and which payout modes each supports |

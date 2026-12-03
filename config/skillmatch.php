@@ -89,6 +89,17 @@ return [
             'brand_id' => env('CHIP_BRAND_ID'),
             'secret_key' => env('CHIP_SECRET_KEY'),
             'public_key' => env('CHIP_PUBLIC_KEY'), // PEM, for verifying callback signatures
+            // With CHIP_SECRET_KEY empty, the local mock plays CHIP (no account needed).
+            'mock_brand_id' => 'mock-brand',
+            // Mock only: simulated fees by payment method, from CHIP's published
+            // pricing (chip-in.asia/pricing, checked Dec 2026). Confirm your rates.
+            'mock_fees' => [
+                'fpx' => ['fixed_sen' => (int) env('CHIP_MOCK_FEE_FPX_SEN', 100)],
+                'fpx_b2b1' => ['fixed_sen' => (int) env('CHIP_MOCK_FEE_FPX_B2B1_SEN', 200)],
+                'card' => ['percent' => (float) env('CHIP_MOCK_FEE_CARD_PERCENT', 2.0)],
+                // Placeholder: CHIP's e-wallet rate wasn't on the pricing page.
+                'ewallet' => ['percent' => (float) env('CHIP_MOCK_FEE_EWALLET_PERCENT', 1.5)],
+            ],
         ],
         'leanx' => [
             'class' => App\Payments\Gateways\LeanxGateway::class,
