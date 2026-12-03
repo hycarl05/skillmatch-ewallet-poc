@@ -143,9 +143,8 @@ The mock books CHIP's published fees (FPX RM1, FPX B2B1 RM2, card 2.0%; checked 
 
 **With real CHIP test keys:**
 1. Get **test** keys from the CHIP merchant portal: Brand ID and Secret Key.
-2. Copy CHIP's **public key** (for verifying callbacks) into `CHIP_PUBLIC_KEY`, in double quotes, with `
-` for line breaks.
-3. Fill in `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`.
+2. Fill in `CHIP_BRAND_ID`, `CHIP_SECRET_KEY`. CHIP's public key for checking callbacks is fetched from `GET /public_key/` and cached for a day (fetched again if a signature stops matching). To pin it instead, put the PEM in `CHIP_PUBLIC_KEY`, in double quotes, with `\n` for line breaks.
+3. CHIP rejects a callback URL with a port, so it can't call `php artisan serve` (`http://127.0.0.1:8000`) directly, and checkout stops with an error that says so. Set `CHIP_CALLBACK_URL` to a public address without a port that reaches `/api/webhooks/chip`, such as a tunnel to this machine.
 
 Payouts to trainers still go through the fake payout provider. Real payouts need a **CHIP Send** account, which CHIP opens for you. With CHIP Collect + Send, the money sits in SkillMatch's CHIP balance until it's paid out, so management must be comfortable with that.
 

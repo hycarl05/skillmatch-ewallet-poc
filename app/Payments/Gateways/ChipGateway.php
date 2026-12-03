@@ -14,6 +14,7 @@ use App\Payments\RefundResult;
 use App\Payments\ReportsProcessingFee;
 use App\Payments\WebhookResult;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -52,7 +53,7 @@ class ChipGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcess
                 'currency' => 'MYR',
                 'products' => [['name' => mb_substr($order->training->title, 0, 256), 'price' => $payment->amount_sen]],
             ],
-            'success_callback' => $callbackUrl,
+            'success_callback' => $this->callbackUrl($callbackUrl),
             'success_redirect' => $returnUrl,
             'failure_redirect' => $returnUrl,
             'cancel_redirect' => $returnUrl,
@@ -69,9 +70,12 @@ class ChipGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcess
     {
         $body = $request->getContent();
         $signature = base64_decode((string) $request->header('X-Signature'), true);
-        $publicKey = $this->publicKey();
+        $verified = fn (string $key) => $signature && $key && openssl_verify($body, $signature, $key, OPENSSL_ALGO_SHA256) === 1;
 
-        if (! $signature || ! $publicKey || openssl_verify($body, $signature, $publicKey, OPENSSL_ALGO_SHA256) !== 1) {
+        // A mismatch may mean CHIP rotated its key: fetch it again, at most
+        // once every 10 minutes so forged callbacks can't flood CHIP's API.
+        if (! $verified($this->publicKey())
+            && ! ($this->fetchesPublicKey() && Cache::add('chip:public-key:refetched', true, 600) && $verified($this->publicKey(refresh: true)))) {
             throw new InvalidWebhookSignature('CHIP signature mismatch');
         }
 
@@ -199,11 +203,63 @@ class ChipGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcess
         return [$response->status(), $response->json() ?? []];
     }
 
-    private function publicKey(): string
+    /**
+     * CHIP rejects a success_callback with an explicit port, and so would
+     * fail every checkout from `php artisan serve` (http://127.0.0.1:8000).
+     * CHIP_CALLBACK_URL points callbacks at a public address instead, such as
+     * a tunnel to this machine. The mock takes any URL.
+     */
+    private function callbackUrl(string $callbackUrl): string
     {
-        return $this->usesMock()
-            ? app(MockChipServer::class)->publicKey()
-            : (string) config('skillmatch.gateways.chip.public_key');
+        if ($this->usesMock()) {
+            return $callbackUrl;
+        }
+
+        $override = (string) config('skillmatch.gateways.chip.callback_url');
+        $url = $override !== '' ? $override : $callbackUrl;
+
+        if (parse_url($url, PHP_URL_PORT) !== null) {
+            throw new RuntimeException($override !== ''
+                ? "CHIP_CALLBACK_URL ({$url}) has a port, which CHIP rejects. Use an address without one."
+                : "CHIP rejects callback URLs with a port, and this app's is {$url}. Set CHIP_CALLBACK_URL to a public address without a port that reaches /api/webhooks/chip, such as a tunnel to this machine.");
+        }
+
+        return $url;
+    }
+
+    /**
+     * The key CHIP signs callbacks with. CHIP_PUBLIC_KEY wins if set;
+     * otherwise it's fetched from GET /public_key/ and cached for a day.
+     */
+    private function publicKey(bool $refresh = false): string
+    {
+        if ($this->usesMock()) {
+            return app(MockChipServer::class)->publicKey();
+        }
+        if (! $this->fetchesPublicKey()) {
+            return (string) config('skillmatch.gateways.chip.public_key');
+        }
+        if ($refresh) {
+            Cache::forget('chip:public-key');
+        }
+
+        return Cache::remember('chip:public-key', now()->addDay(), function () {
+            $config = $this->config();
+            $response = Http::withToken($config['secret_key'])->acceptJson()->timeout(20)
+                ->get(rtrim($config['base_url'], '/').'/public_key/');
+            // CHIP answers with the PEM as a JSON string.
+            $key = $response->successful() ? $response->json() : null;
+            if (! is_string($key) || ! str_contains($key, 'PUBLIC KEY')) {
+                throw new RuntimeException("Couldn't fetch CHIP's public key ({$response->status()}). Set CHIP_PUBLIC_KEY in .env, or check CHIP_SECRET_KEY.");
+            }
+
+            return $key;
+        });
+    }
+
+    private function fetchesPublicKey(): bool
+    {
+        return ! $this->usesMock() && empty(config('skillmatch.gateways.chip.public_key'));
     }
 
     private function brandId(): string

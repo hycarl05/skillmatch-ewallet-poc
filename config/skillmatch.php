@@ -88,7 +88,12 @@ return [
             'base_url' => env('CHIP_BASE_URL', 'https://gate.chip-in.asia/api/v1'),
             'brand_id' => env('CHIP_BRAND_ID'),
             'secret_key' => env('CHIP_SECRET_KEY'),
-            'public_key' => env('CHIP_PUBLIC_KEY'), // PEM, for verifying callback signatures
+            // PEM for verifying callback signatures. Empty: fetched from CHIP's
+            // GET /public_key/ and cached for a day.
+            'public_key' => env('CHIP_PUBLIC_KEY'),
+            // Public address for CHIP's callbacks when this app's own has a port
+            // (CHIP rejects those), e.g. a tunnel: https://abc.example/api/webhooks/chip
+            'callback_url' => env('CHIP_CALLBACK_URL'),
             // With CHIP_SECRET_KEY empty, the local mock plays CHIP (no account needed).
             'mock_brand_id' => 'mock-brand',
             // Mock only: simulated fees by payment method, from CHIP's published
