@@ -4,6 +4,7 @@ namespace App\Payments\Gateways;
 
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Refund;
 use App\Payments\CheckoutSession;
 use App\Payments\ChecksPaymentStatus;
 use App\Payments\Chip\MockChipServer;
@@ -95,8 +96,32 @@ class ChipGateway implements ChecksPaymentStatus, PaymentGateway, ReportsProcess
         return self::purchaseResult($purchase, 'status-check:');
     }
 
+    /**
+     * CHIP takes no idempotency key, so a retry after a timeout could refund
+     * twice if CHIP had already done the first one. Before refunding, compare
+     * what CHIP has refunded on the purchase with what SkillMatch has booked:
+     * money refunded that we don't know about means an earlier attempt (or
+     * someone in the CHIP portal) already sent it, and a person must check.
+     */
     public function refund(Payment $payment, int $amountSen, string $idempotencyKey, array $metadata = []): RefundResult
     {
+        [$status, $purchase] = $this->api('GET', "/purchases/{$payment->gateway_reference}/");
+        if ($status >= 300 || ! isset($purchase['refundable_amount'], $purchase['purchase']['total'])) {
+            return new RefundResult(RefundResult::FAILED, message: "Couldn't check the purchase on CHIP before refunding ({$status}). Nothing was sent; try again.");
+        }
+
+        // Only a paid purchase has refunds to compare; CHIP refuses the rest below.
+        $paid = self::purchaseResult($purchase)->status === WebhookResult::PAID;
+        $refundedAtChip = (int) $purchase['purchase']['total'] - (int) $purchase['refundable_amount'];
+        $booked = (int) Refund::where('payment_id', $payment->id)->whereIn('status', [Refund::PENDING, Refund::SUCCEEDED])->sum('amount_sen');
+        $unknown = $refundedAtChip - $booked;
+        if ($paid && $unknown > 0) {
+            return new RefundResult(RefundResult::MANUAL_REQUIRED, message: sprintf(
+                'CHIP has refunded RM %s on this purchase that SkillMatch has not booked, so an earlier attempt may already have gone through. Nothing was sent. Check the purchase in the CHIP portal: if this refund is there, mark it as sent; if not, refund it from the portal and then mark it as sent.',
+                number_format($unknown / 100, 2),
+            ));
+        }
+
         [$status, $response] = $this->api('POST', "/purchases/{$payment->gateway_reference}/refund/", ['amount' => $amountSen]);
 
         if ($status >= 300) {

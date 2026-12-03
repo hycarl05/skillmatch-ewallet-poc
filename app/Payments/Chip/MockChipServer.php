@@ -184,8 +184,16 @@ class MockChipServer
     private function getPurchase(string $id): array
     {
         $purchase = $this->find($id);
+        if (! $purchase) {
+            return [404, ['detail' => 'Not found.']];
+        }
 
-        return $purchase ? [200, $purchase] : [404, ['detail' => 'Not found.']];
+        // Like CHIP: how much of a paid purchase can still be refunded.
+        $purchase['refundable_amount'] = in_array($purchase['status'], ['paid', 'refunded'], true)
+            ? $purchase['purchase']['total'] - $purchase['refunded_amount']
+            : 0;
+
+        return [200, $purchase];
     }
 
     private function refund(string $id, array $body): array

@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Models\Refund;
 use App\Models\Training;
 use App\Models\User;
 use App\Payments\Chip\MockChipServer;
 use App\Payments\Gateways\ChipGateway;
+use App\Services\OrderService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
@@ -183,19 +185,60 @@ class ChipGatewayTest extends TestCase
     {
         $order = $this->buy();
         $payment = $order->payments()->first();
-        $gateway = app(ChipGateway::class);
+        $mock = app(MockChipServer::class);
 
         // Not paid yet: CHIP refuses.
-        $this->assertSame('failed', $gateway->refund($payment, 100, 'k1')->status);
+        $this->assertSame('failed', app(ChipGateway::class)->refund($payment, 100, 'k1')->status);
 
         $this->post(route('chip-mock.pay', ['id' => $payment->gateway_reference]), ['method' => 'fpx', 'outcome' => 'success']);
 
-        $this->assertSame('succeeded', $gateway->refund($payment, 1000, 'k2')->status);
-        $this->assertSame('refunded', app(MockChipServer::class)->find($payment->gateway_reference)['status']); // CHIP: full or partial
-        $this->assertSame(1000, app(MockChipServer::class)->find($payment->gateway_reference)['refunded_amount']);
-        $this->assertSame('failed', $gateway->refund($payment, $payment->amount_sen, 'k3')->status); // more than what's left
-        $this->assertSame('succeeded', $gateway->refund($payment, $payment->amount_sen - 1000, 'k4')->status);
-        $this->assertSame('refunded', app(MockChipServer::class)->find($payment->gateway_reference)['status']);
+        $this->as($this->admin())->postJson("/api/orders/{$order->id}/refunds", ['amount_sen' => 1000, 'reason' => 'One session cancelled'])->assertOk();
+        $this->assertSame('succeeded', Refund::latest('id')->value('status'));
+        $this->assertSame('refunded', $mock->find($payment->gateway_reference)['status']); // CHIP: full or partial
+        $this->assertSame(1000, $mock->find($payment->gateway_reference)['refunded_amount']);
+
+        // The booked refund matches what CHIP refunded, so the next one goes through.
+        $this->as($this->admin())->postJson("/api/orders/{$order->id}/refunds", ['amount_sen' => $payment->amount_sen - 1000, 'reason' => 'The rest'])->assertOk();
+        $this->assertSame('succeeded', Refund::latest('id')->value('status'));
+        $this->assertSame($payment->amount_sen, $mock->find($payment->gateway_reference)['refunded_amount']);
+    }
+
+    public function test_retrying_a_refund_that_chip_made_despite_a_timeout_does_not_refund_twice(): void
+    {
+        config([
+            'skillmatch.gateways.chip.brand_id' => 'brand-123',
+            'skillmatch.gateways.chip.secret_key' => 'sk-test',
+            'skillmatch.gateways.chip.base_url' => 'https://chip.test/api/v1',
+        ]);
+        $paid = fn (int $refundable) => ['id' => 'pur_1', 'status' => 'paid', 'purchase' => ['total' => 45000], 'refundable_amount' => $refundable];
+        Http::fake([
+            'chip.test/api/v1/purchases/' => Http::response(['id' => 'pur_1', 'checkout_url' => 'https://chip.test/p/pur_1/'], 201),
+            'chip.test/api/v1/purchases/pur_1/' => Http::sequence()
+                ->push($paid(45000))  // check before the first attempt: nothing refunded yet
+                ->push($paid(0)),     // check before the retry: CHIP did refund after all
+            'chip.test/api/v1/purchases/pur_1/refund/' => Http::failedConnection(), // CHIP refunds, but the reply never arrives
+        ]);
+
+        $order = $this->buy();
+        $payment = $order->payments()->first();
+        $this->assertSame(45000, $payment->amount_sen);
+        app(OrderService::class)->applyWebhook('chip', ChipGateway::purchaseResult($paid(45000)));
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
+
+        $this->as($this->admin())->postJson("/api/orders/{$order->id}/refunds", ['amount_sen' => 45000, 'reason' => 'Cancelled'])->assertOk();
+        $refund = Refund::latest('id')->firstOrFail();
+        $this->assertSame('failed', $refund->status);
+
+        $this->as($this->admin())->postJson("/api/refunds/{$refund->id}/retry")->assertOk();
+        $refund->refresh();
+        $this->assertSame('manual_required', $refund->status);
+        $this->assertStringContainsString('RM 450.00', $refund->failure_reason);
+
+        // The refund was posted to CHIP once, never on the retry.
+        $this->assertCount(1, Http::recorded(fn (HttpRequest $r) => str_ends_with($r->url(), '/purchases/pur_1/refund/')));
+
+        $this->as($this->admin())->postJson("/api/refunds/{$refund->id}/mark-sent", ['reference' => 'chip-refund-1'])->assertOk();
+        $this->assertSame('succeeded', $refund->fresh()->status);
     }
 
     public function test_mock_rejects_a_bad_purchase_request(): void
@@ -249,6 +292,11 @@ class ChipGatewayTest extends TestCase
         ])->assertCreated()->json('order.id');
 
         return Order::findOrFail($id);
+    }
+
+    private function admin(): User
+    {
+        return User::where('role', 'platform')->firstOrFail();
     }
 
     private function as(User $user): static
